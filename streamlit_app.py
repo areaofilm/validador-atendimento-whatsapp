@@ -30,6 +30,10 @@ def get_credentials() -> tuple[str, str]:
     return username, password
 
 
+def get_password_version() -> str:
+    return os.getenv("APP_PASSWORD_VERSION") or st.secrets.get("APP_PASSWORD_VERSION", "")
+
+
 def hash_password(password: str, salt: str | None = None) -> str:
     salt = salt or uuid.uuid4().hex
     digest = hashlib.pbkdf2_hmac(
@@ -64,7 +68,13 @@ def load_auth_record() -> dict[str, str] | None:
 def save_new_password(password: str) -> None:
     AUTH_FILE.parent.mkdir(parents=True, exist_ok=True)
     AUTH_FILE.write_text(
-        json.dumps({"password_hash": hash_password(password)}, indent=2),
+        json.dumps(
+            {
+                "password_hash": hash_password(password),
+                "password_version": get_password_version(),
+            },
+            indent=2,
+        ),
         encoding="utf-8",
     )
 
@@ -74,11 +84,17 @@ def validate_login(username: str, password: str) -> tuple[bool, bool]:
     if username != expected_username:
         return False, False
 
+    password_version = get_password_version()
     auth_record = load_auth_record()
-    if auth_record and verify_password(password, auth_record.get("password_hash", "")):
+    auth_record_current = (
+        auth_record is not None
+        and auth_record.get("password_version") == password_version
+    )
+
+    if auth_record_current and verify_password(password, auth_record.get("password_hash", "")):
         return True, False
 
-    if not auth_record and password == initial_password:
+    if (not auth_record_current) and password == initial_password:
         return True, True
 
     return False, False
